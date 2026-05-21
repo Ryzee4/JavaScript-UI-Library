@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>popups — Demo</title>
+  <link rel="stylesheet" href="./src/dialog.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #f0f2f5;
+      color: #222;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 3rem 1rem;
+      gap: 2rem;
+    }
+
+    h1 { font-size: 1.5rem; font-weight: 700; }
+    h2 { font-size: 0.875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #666; }
+
+    .card {
+      background: #fff;
+      border: 1px solid #e0e0e0;
+      border-radius: 10px;
+      padding: 1.5rem;
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    button.demo-btn {
+      padding: 0.5rem 1rem;
+      border: none;
+      border-radius: 5px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      background: #1a1a2e;
+      color: #fff;
+      transition: background 0.15s;
+    }
+    button.demo-btn:hover { background: #16213e; }
+    button.demo-btn.danger { background: #c62828; }
+    button.demo-btn.danger:hover { background: #b71c1c; }
+
+    #log {
+      font-size: 0.8125rem;
+      font-family: ui-monospace, monospace;
+      background: #1a1a2e;
+      color: #a8d8a8;
+      border-radius: 6px;
+      padding: 0.875rem 1rem;
+      min-height: 4rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <h1>popups Demo</h1>
+
+  <!-- Alert -->
+  <div class="card">
+    <h2>alert preset</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-alert-basic">Basic alert</button>
+      <button class="demo-btn" id="btn-alert-custom">Custom label</button>
+    </div>
+  </div>
+
+  <!-- Confirm -->
+  <div class="card">
+    <h2>confirm preset</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-confirm-basic">Basic confirm</button>
+      <button class="demo-btn danger" id="btn-confirm-danger">Destructive confirm</button>
+    </div>
+  </div>
+
+  <!-- Prompt -->
+  <div class="card">
+    <h2>prompt preset</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-prompt-basic">Basic prompt</button>
+      <button class="demo-btn" id="btn-prompt-prefilled">Pre-filled value</button>
+    </div>
+  </div>
+
+  <!-- Raw openDialog -->
+  <div class="card">
+    <h2>openDialog (runtime)</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-raw-multi">Multi-button dialog</button>
+      <button class="demo-btn" id="btn-raw-stacked">Open 3 stacked</button>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="card">
+    <h2>progress preset</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-progress-determinate">Determinate (0 → 100)</button>
+      <button class="demo-btn" id="btn-progress-indeterminate">Indeterminate</button>
+      <button class="demo-btn danger" id="btn-progress-cancelable">Cancelable</button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="card">
+    <h2>toast preset</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-toast-info">Info</button>
+      <button class="demo-btn" id="btn-toast-success">Success</button>
+      <button class="demo-btn" id="btn-toast-warning">Warning</button>
+      <button class="demo-btn danger" id="btn-toast-error">Error</button>
+      <button class="demo-btn" id="btn-toast-sticky">Sticky (manual dismiss)</button>
+      <button class="demo-btn" id="btn-toast-bottom">Bottom-center</button>
+    </div>
+  </div>
+
+  <!-- Form -->
+  <div class="card">
+    <h2>form preset</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-form-basic">Edit user</button>
+      <button class="demo-btn" id="btn-form-resizable">Edit user (resizable)</button>
+    </div>
+  </div>
+
+  <!-- Resizable plain dialog -->
+  <div class="card">
+    <h2>resizable dialog</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-resizable">Open resizable dialog</button>
+    </div>
+  </div>
+
+  <!-- Busy mask -->
+  <div class="card">
+    <h2>busy mask (target-attached)</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-busy-this">Mask this card for 2s</button>
+      <button class="demo-btn" id="btn-busy-body">Mask the whole page for 2s</button>
+    </div>
+    <div id="busy-target" style="border:1px dashed #bbb; border-radius:6px; padding:0.75rem; font-size:0.8125rem; color:#555;">
+      This box is the target of "Mask this card". Click the button above to overlay it.
+    </div>
+  </div>
+
+  <!-- Context menu -->
+  <div class="card">
+    <h2>context menu</h2>
+    <div class="btn-group">
+      <button class="demo-btn" id="btn-menu-button">Open menu (click)</button>
+    </div>
+    <div id="menu-target" style="border:1px dashed #bbb; border-radius:6px; padding:1rem; text-align:center; font-size:0.8125rem; color:#555;">
+      Right-click anywhere inside this box.
+    </div>
+  </div>
+
+  <!-- Result log -->
+  <div class="card">
+    <h2>Result log</h2>
+    <div id="log">Awaiting interaction…</div>
+  </div>
+
+  <script type="module">
+    import {
+      alert, confirm, prompt, form,
+      openDialog,
+      progress,
+      toast,
+      busy,
+      contextMenu, attachContextMenu,
+    } from './src/index.js';
+
+    const log = document.getElementById('log');
+
+    function writeLog(label, result) {
+      log.textContent = `[${label}]\n${JSON.stringify(result, null, 2)}`;
+    }
+
+    // ── Alert ──────────────────────────────────────────────────────────────
+    document.getElementById('btn-alert-basic').addEventListener('click', async () => {
+      await alert({ title: 'Notice', message: 'Your session will expire in 5 minutes.' });
+      writeLog('alert (basic)', { dismissed: true });
+    });
+
+    document.getElementById('btn-alert-custom').addEventListener('click', async () => {
+      await alert({ title: 'File Saved', message: 'report.pdf has been saved to Documents.', okLabel: 'Got it' });
+      writeLog('alert (custom label)', { dismissed: true });
+    });
+
+    // ── Confirm ────────────────────────────────────────────────────────────
+    document.getElementById('btn-confirm-basic').addEventListener('click', async () => {
+      const result = await confirm({ message: 'Are you sure you want to continue?' });
+      writeLog('confirm (basic)', result);
+    });
+
+    document.getElementById('btn-confirm-danger').addEventListener('click', async () => {
+      const result = await confirm({
+        title:          'Delete Account',
+        message:        'This will permanently delete your account and all associated data. This action cannot be undone.',
+        confirmLabel:   'Delete Forever',
+        confirmVariant: 'danger',
+        cancelLabel:    'Keep Account',
+      });
+      writeLog('confirm (destructive)', result);
+    });
+
+    // ── Prompt ─────────────────────────────────────────────────────────────
+    document.getElementById('btn-prompt-basic').addEventListener('click', async () => {
+      const result = await prompt({ title: 'Rename', message: 'Enter a new name:' });
+      writeLog('prompt (basic)', result);
+    });
+
+    document.getElementById('btn-prompt-prefilled').addEventListener('click', async () => {
+      const result = await prompt({
+        title:        'Rename File',
+        message:      'New file name:',
+        defaultValue: 'report-2024.pdf',
+        placeholder:  'filename.ext',
+        submitLabel:  'Rename',
+      });
+      writeLog('prompt (pre-filled)', result);
+    });
+
+    // ── Raw openDialog ─────────────────────────────────────────────────────
+    document.getElementById('btn-raw-multi').addEventListener('click', async () => {
+      const result = await openDialog({
+        title:   'Save Changes?',
+        message: 'You have unsaved changes. What would you like to do?',
+        buttons: [
+          { label: 'Discard',    variant: 'danger',     value: 'discard' },
+          { label: 'Save Draft', variant: 'secondary',  value: 'draft' },
+          { label: 'Publish',    variant: 'primary',    value: 'publish' },
+        ],
+      });
+      writeLog('openDialog (multi-button)', result);
+    });
+
+    // ── Progress ───────────────────────────────────────────────────────────
+    function wait(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+
+    document.getElementById('btn-progress-determinate').addEventListener('click', async () => {
+      const p = progress({ title: 'Exporting Report', message: 'Preparing data...', initial: 0 });
+      for (let i = 0; i <= 100; i += 4) {
+        p.setProgress(i);
+        if (i === 40) p.setMessage('Rendering pages...');
+        if (i === 80) p.setMessage('Finalizing PDF...');
+        await wait(80);
+      }
+      p.done();
+      writeLog('progress (determinate)', { completed: true });
+    });
+
+    document.getElementById('btn-progress-indeterminate').addEventListener('click', async () => {
+      const p = progress({ title: 'Connecting', message: 'Reaching the server...', indeterminate: true });
+      await wait(2500);
+      p.done();
+      writeLog('progress (indeterminate)', { completed: true });
+    });
+
+    document.getElementById('btn-progress-cancelable').addEventListener('click', async () => {
+      const p = progress({
+        title:       'Long Import',
+        message:     'Processing record 0 of 200...',
+        cancelable:  true,
+        cancelLabel: 'Abort',
+      });
+
+      let aborted = false;
+      p.onCancel(() => { aborted = true; });
+
+      try {
+        for (let i = 0; i <= 200; i++) {
+          if (aborted) break;
+          p.setProgress((i / 200) * 100);
+          p.setMessage(`Processing record ${i} of 200...`);
+          await wait(25);
+        }
+        if (!aborted) {
+          p.done();
+          writeLog('progress (cancelable)', { completed: true });
+        }
+      } catch (_) { /* promise also rejects with 'cancel' — handled below */ }
+
+      try { await p.promise; } catch (e) {
+        writeLog('progress (cancelable)', { cancelled: true, reason: e.message });
+      }
+    });
+
+    // ── Toast ──────────────────────────────────────────────────────────────
+    document.getElementById('btn-toast-info').addEventListener('click', () => {
+      toast('Document loaded.', { type: 'info' });
+    });
+
+    document.getElementById('btn-toast-success').addEventListener('click', () => {
+      toast('Changes saved.', { type: 'success', title: 'Saved' });
+    });
+
+    document.getElementById('btn-toast-warning').addEventListener('click', () => {
+      toast('You are running low on disk space.', { type: 'warning', title: 'Low disk', duration: 5000 });
+    });
+
+    document.getElementById('btn-toast-error').addEventListener('click', () => {
+      toast('Failed to connect to the server. Retrying...', {
+        type:     'error',
+        title:    'Network error',
+        duration: 6000,
+      });
+    });
+
+    document.getElementById('btn-toast-sticky').addEventListener('click', () => {
+      const t = toast('Background sync in progress — click × to dismiss.', {
+        type:     'info',
+        duration: 0,
+      });
+      writeLog('toast (sticky)', { id: t.id, note: 'Use t.dismiss() or the × button.' });
+    });
+
+    document.getElementById('btn-toast-bottom').addEventListener('click', () => {
+      toast('Anchored to bottom-center.', { type: 'success', position: 'bottom-center' });
+    });
+
+    // ── Form ───────────────────────────────────────────────────────────────
+    const userFields = [
+      { name: 'firstName', label: 'First name', type: 'text',     defaultValue: 'Ada',    required: true },
+      { name: 'lastName',  label: 'Last name',  type: 'text',     defaultValue: 'Lovelace' },
+      { name: 'email',     label: 'Email',      type: 'email',    placeholder: 'name@example.com' },
+      { name: 'age',       label: 'Age',        type: 'number',   defaultValue: 36, min: 0, max: 120 },
+      { name: 'role',      label: 'Role',       type: 'select',
+        options: [
+          { value: 'admin',  label: 'Admin'  },
+          { value: 'editor', label: 'Editor' },
+          { value: 'viewer', label: 'Viewer' },
+        ],
+        defaultValue: 'editor' },
+      { name: 'active',    label: 'Account active', type: 'checkbox', defaultValue: true },
+      { name: 'notes',     label: 'Notes',      type: 'textarea', rows: 3, placeholder: 'Anything to remember about this user...' },
+    ];
+
+    document.getElementById('btn-form-basic').addEventListener('click', async () => {
+      const result = await form({ title: 'Edit User', fields: userFields, submitLabel: 'Save' });
+      writeLog('form (basic)', result);
+    });
+
+    document.getElementById('btn-form-resizable').addEventListener('click', async () => {
+      const result = await form({
+        title:       'Edit User (resizable)',
+        fields:      userFields,
+        submitLabel: 'Save',
+        resizable:   true,
+      });
+      writeLog('form (resizable)', result);
+    });
+
+    // ── Resizable plain dialog ─────────────────────────────────────────────
+    document.getElementById('btn-resizable').addEventListener('click', async () => {
+      const result = await openDialog({
+        title:     'Resizable dialog',
+        message:   'Drag the bottom-right corner to resize. Drag the header to move.',
+        resizable: true,
+        buttons:   [{ label: 'Close', variant: 'primary', value: 'close' }],
+      });
+      writeLog('openDialog (resizable)', result);
+    });
+
+    // ── Busy mask ──────────────────────────────────────────────────────────
+    document.getElementById('btn-busy-this').addEventListener('click', () => {
+      const target = document.getElementById('busy-target');
+      const m = busy(target, { message: 'Loading user data...' });
+      setTimeout(() => {
+        m.setMessage('Almost done...');
+        setTimeout(() => {
+          m.done();
+          writeLog('busy (card)', { target: 'busy-target', completed: true });
+        }, 700);
+      }, 1300);
+    });
+
+    document.getElementById('btn-busy-body').addEventListener('click', () => {
+      const m = busy(document.body, { message: 'Saving everything...' });
+      setTimeout(() => {
+        m.done();
+        writeLog('busy (body)', { target: 'document.body', completed: true });
+      }, 2000);
+    });
+
+    // ── Context menu ───────────────────────────────────────────────────────
+    const menuItems = [
+      { label: 'Open',     value: 'open'   },
+      { label: 'Rename',   value: 'rename' },
+      { label: 'Duplicate (disabled)', value: 'dup', disabled: true },
+      { separator: true },
+      { label: 'Delete',   value: 'delete', variant: 'danger' },
+    ];
+
+    document.getElementById('btn-menu-button').addEventListener('click', async (event) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const choice = await contextMenu({
+        x: rect.left,
+        y: rect.bottom + 4,
+        items: menuItems,
+      });
+      writeLog('contextMenu (button)', { choice });
+    });
+
+    attachContextMenu(
+      document.getElementById('menu-target'),
+      () => menuItems,
+      (choice) => writeLog('contextMenu (right-click)', { choice }),
+    );
+
+    document.getElementById('btn-raw-stacked').addEventListener('click', async () => {
+      // Open 3 dialogs in sequence without awaiting — demonstrates stack management
+      openDialog({
+        title:   'Dialog 1',
+        message: 'First dialog opened. Try dragging this one around.',
+        buttons: [{ label: 'Close', variant: 'secondary', value: 'close' }],
+      }).then(r => writeLog('stacked — dialog 1', r));
+
+      setTimeout(() => {
+        openDialog({
+          title:   'Dialog 2',
+          message: 'Second dialog stacked on top.',
+          buttons: [{ label: 'Close', variant: 'secondary', value: 'close' }],
+        }).then(r => writeLog('stacked — dialog 2', r));
+      }, 250);
+
+      setTimeout(() => {
+        openDialog({
+          title:   'Dialog 3',
+          message: 'Third dialog on top of the stack. Close in any order.',
+          buttons: [{ label: 'Close', variant: 'primary', value: 'close' }],
+        }).then(r => writeLog('stacked — dialog 3', r));
+      }, 500);
+    });
+  </script>
+</body>
+</html>

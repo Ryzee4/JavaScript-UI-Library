@@ -1,0 +1,632 @@
+================================================================================
+  popups
+  A beginner's guide to using, bundling, and maintaining the library
+================================================================================
+
+This guide is written for someone who has touched a little HTML, a little
+CSS, and a little JavaScript, but has never used a "module" or a "bundler"
+before. Read it top to bottom the first time. After that it works as a
+reference — jump to the section you need.
+
+--------------------------------------------------------------------------------
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+  1.  What this project is
+  2.  The folder layout (and why it matters)
+  3.  Running the demo on your computer
+  4.  Using popups in your own project — five-minute version
+  5.  The API, with copy-paste examples
+        5.1  alert
+        5.2  confirm
+        5.3  prompt
+        5.4  openDialog (the runtime primitive)
+        5.5  progress (NEW — 4D style)
+        5.6  toast (NEW — 4D style)
+        5.7  closeDialog / closeAllDialogs / dismissAllToasts
+  6.  Theming with CSS variables
+  7.  Common mistakes (and the errors they produce)
+  8.  Bundling and minifying for production
+        8.1  Why bundle?
+        8.2  esbuild (the easiest option — recommended)
+        8.3  Rollup (good for libraries you publish)
+        8.4  Vite (if you want a dev server too)
+        8.5  Minifying just the CSS
+  9.  Maintaining the code over time
+ 10.  Glossary
+
+--------------------------------------------------------------------------------
+1.  WHAT THIS PROJECT IS
+--------------------------------------------------------------------------------
+
+popups is a small JavaScript library that draws polite, modal dialogs (and
+now progress bars and toast popups) on top of any web page. It mimics the
+ergonomics of a desktop application — think of the message boxes you'd see
+in a 4D, Delphi, or .NET WinForms application — but it runs entirely in
+the browser.
+
+What you get out of the box:
+
+  alert(...)    — "OK, I read it" message box
+  confirm(...)  — Yes/No question
+  prompt(...)   — Question with a text field
+  openDialog(.) — Build any custom dialog (multi-button, etc.)
+  progress(..)  — A driven progress bar (you push percent updates to it)
+  toast(...)    — A self-dismissing corner notification
+
+Everything is built with vanilla JavaScript and CSS. There are no
+dependencies. No React, no jQuery, nothing to "install" — you just link
+two files (one stylesheet and one ES module).
+
+--------------------------------------------------------------------------------
+2.  THE FOLDER LAYOUT (AND WHY IT MATTERS)
+--------------------------------------------------------------------------------
+
+After unpacking the project you should see:
+
+    popups/
+    |
+    +-- index.html            <-- demo page (open this in a browser)
+    +-- README.md             <-- short architecture overview
+    +-- USAGE.txt             <-- (this file)
+    |
+    +-- src/
+        +-- dialog.css        <-- all styles (link this from your HTML)
+        +-- index.js          <-- public entry — import from here
+        |
+        +-- dialog/           <-- the "runtime" (infrastructure)
+        |   +-- dialog.js     <-- orchestration entry point
+        |   +-- dom.js        <-- builds DOM nodes
+        |   +-- lifecycle.js  <-- open/close animation, focus, scroll lock
+        |   +-- buttons.js    <-- wires button clicks to a resolve callback
+        |   +-- promise.js    <-- deferred-promise utility
+        |   +-- stack.js      <-- z-index stack management
+        |   +-- movable.js    <-- drag-by-header behavior
+        |
+        +-- presets/          <-- the "ergonomic wrappers"
+            +-- alert.js
+            +-- confirm.js
+            +-- prompt.js
+            +-- progress.js   <-- (new) progress bar
+            +-- toast.js      <-- (new) corner toast
+
+Why the split between `dialog/` and `presets/`?
+
+  * Files inside `dialog/` are the *infrastructure*. They know about DOM
+    nodes, z-index, focus, animation — the boring plumbing.
+  * Files inside `presets/` are the *workflow*. They know what an "alert"
+    feels like, what a "confirm" returns, etc. They call `openDialog()`
+    and never touch DOM directly.
+
+This means you can add a new dialog type (say, `wizard.js`) without
+touching any of the runtime files. That is the whole point of the split.
+
+--------------------------------------------------------------------------------
+3.  RUNNING THE DEMO ON YOUR COMPUTER
+--------------------------------------------------------------------------------
+
+You CANNOT just double-click `index.html` and have it work. Browsers
+block ES modules (the `import { ... } from '...'` syntax) when they come
+from the `file://` protocol. You need a small HTTP server.
+
+Three easy options — pick one:
+
+  A. VS Code "Live Server" extension
+       1. Install the extension by Ritwick Dey.
+       2. Open the popups folder in VS Code.
+       3. Right-click `index.html` -> "Open with Live Server".
+
+  B. Node.js (if you already have it):
+       Open a terminal in the popups folder and run:
+           npx serve .
+       Then open the URL it prints (usually http://localhost:3000).
+
+  C. Python (if you already have it):
+       Open a terminal in the popups folder and run:
+           python -m http.server 5500
+       Then open http://localhost:5500/index.html in your browser.
+
+You should see the demo page with buttons for alert / confirm / prompt /
+openDialog / progress / toast. Click each one to verify everything works.
+
+--------------------------------------------------------------------------------
+4.  USING popups IN YOUR OWN PROJECT — FIVE-MINUTE VERSION
+--------------------------------------------------------------------------------
+
+Step 1 — Copy the `src/` folder into your own project. That's it. There
+is nothing to install with npm.
+
+Step 2 — In the HTML page where you want to use a dialog, link the CSS
+and import what you need. The `<script>` tag MUST use `type="module"`:
+
+    <link rel="stylesheet" href="./src/dialog.css" />
+
+    <script type="module">
+      import {
+        alert, confirm, prompt,
+        openDialog,
+        progress, toast,
+      } from './src/index.js';
+
+      // somewhere in your code:
+      document.getElementById('save').addEventListener('click', async () => {
+        const { confirmed } = await confirm({ message: 'Save changes?' });
+        if (confirmed) {
+          toast('Saved.', { type: 'success' });
+        }
+      });
+    </script>
+
+That is the whole integration. There is no `init()`, no setup function,
+no global state to register.
+
+--------------------------------------------------------------------------------
+5.  THE API, WITH COPY-PASTE EXAMPLES
+--------------------------------------------------------------------------------
+
+Everything in popups is asynchronous. Every dialog returns a Promise, so
+you either `await` it or chain `.then()`. The progress bar and toast are
+the exception — they return an imperative "handle" object that you
+control yourself.
+
+A note on `await`: `await` only works inside an `async` function. If you
+are writing a one-off button handler, write it like this:
+
+    button.addEventListener('click', async () => {
+      const { confirmed } = await confirm({ message: 'Sure?' });
+      ...
+    });
+
+
+5.1  alert
+----------
+A read-only message box. Resolves with `undefined` when dismissed.
+
+    await alert({ message: 'File saved.' });
+
+    await alert({
+      title:   'Session Expiring',
+      message: 'You will be logged out in 2 minutes.',
+      okLabel: 'Got it',
+    });
+
+Options (all optional):
+    title           string   default 'Alert'
+    message         string   default ''
+    okLabel         string   default 'OK'
+    okVariant       string   default 'primary'   ('primary' | 'secondary' | 'danger')
+    movable         boolean  default true
+    closeOnOverlay  boolean  default false
+
+
+5.2  confirm
+------------
+Yes/no question. Resolves with `{ confirmed: boolean, action: string }`.
+
+    const { confirmed } = await confirm({ message: 'Delete this file?' });
+    if (confirmed) deleteFile();
+
+    const result = await confirm({
+      title:          'Destructive Action',
+      message:        'This cannot be undone.',
+      confirmLabel:   'Delete',
+      confirmVariant: 'danger',
+      cancelLabel:    'Keep',
+    });
+    // result.action is 'confirm' | 'cancel' | 'close' | 'escape'
+
+
+5.3  prompt
+-----------
+Text-input question. Resolves with `{ confirmed, value, action }`.
+
+    const result = await prompt({ message: 'Enter your name:' });
+    if (result.confirmed) console.log(result.value);
+
+    const result = await prompt({
+      title:        'Rename File',
+      message:      'New file name:',
+      defaultValue: 'report.pdf',
+      placeholder:  'filename.ext',
+      submitLabel:  'Rename',
+    });
+
+
+5.4  openDialog (the runtime primitive)
+---------------------------------------
+Use this when you need more than two buttons or want a custom workflow.
+All the presets above are tiny wrappers around `openDialog`.
+
+    const result = await openDialog({
+      title:   'Save Changes?',
+      message: 'You have unsaved changes.',
+      buttons: [
+        { label: 'Discard',    variant: 'danger',    value: 'discard' },
+        { label: 'Save Draft', variant: 'secondary', value: 'draft' },
+        { label: 'Publish',    variant: 'primary',   value: 'publish' },
+      ],
+    });
+
+    if (result.action === 'discard') { ... }
+    if (result.action === 'publish') { ... }
+
+
+5.5  progress (NEW — 4D style)
+------------------------------
+A modal progress bar that you DRIVE from your own code. Unlike alert,
+progress does not resolve when the user clicks something — it stays open
+until *you* call `.done()`.
+
+Determinate (you know how much work is left):
+
+    const p = progress({ title: 'Exporting', message: 'Reading file...' });
+
+    for (let i = 0; i <= 100; i++) {
+      p.setProgress(i);                 // accepts 0..100
+      if (i === 50) p.setMessage('Halfway there...');
+      await someTick();
+    }
+    p.done();                            // closes the dialog
+
+Indeterminate (you don't know — show an animated bar):
+
+    const p = progress({ title: 'Connecting...', indeterminate: true });
+    await callTheServer();
+    p.done();
+
+Cancelable (a Cancel button + Escape dismisses):
+
+    const p = progress({
+      title:       'Long Import',
+      message:     'Processing...',
+      cancelable:  true,
+      cancelLabel: 'Abort',
+    });
+
+    const controller = new AbortController();
+    p.onCancel(() => controller.abort());
+
+    try {
+      await fetch('/big-file', { signal: controller.signal });
+      p.done();
+    } catch (e) {
+      // The progress dialog has already closed itself because the user
+      // pressed Cancel; just react to the cancellation in your code.
+    }
+
+The returned handle:
+    p.id                 — unique id for this progress
+    p.promise            — resolves on done(); rejects with Error('cancel') on cancel
+    p.setProgress(0..100)
+    p.setMessage(text)
+    p.setTitle(text)
+    p.done()             — close (resolves the promise)
+    p.cancel()           — close as if the user clicked Cancel
+    p.onCancel(fn)       — register a cancel listener (can call multiple times)
+
+Options:
+    title          default 'Working...'
+    message        default ''
+    indeterminate  default false
+    initial        default 0
+    cancelable     default false
+    cancelLabel    default 'Cancel'
+    showPercent    default true
+    movable        default true
+
+
+5.6  toast (NEW — 4D style)
+---------------------------
+A non-modal notification that animates in from a corner, waits a few
+seconds, then animates out. Stackable. Pauses on hover.
+
+    toast('Saved.');                                   // info, 3.5s, top-right
+    toast('Network error', { type: 'error' });
+    toast('Be careful', { type: 'warning', title: 'Heads up' });
+    toast('Done', { type: 'success', position: 'bottom-right' });
+
+Sticky (never auto-closes; manual dismiss only):
+
+    const t = toast('Background sync running...', { duration: 0 });
+    // later:
+    t.dismiss();
+
+Options:
+    type         'info' (default) | 'success' | 'warning' | 'error'
+    duration     ms (default 3500). Set 0 or negative for sticky.
+    position     'top-right' (default), 'top-left',
+                 'bottom-right', 'bottom-left',
+                 'top-center', 'bottom-center'
+    dismissible  default true (show a × button)
+    title        optional bold header line
+
+Return value:
+    { id, dismiss() }
+
+Toasts are NEVER part of the dialog stack — they coexist with open
+dialogs and don't steal keyboard focus.
+
+
+5.7  closeDialog / closeAllDialogs / dismissAllToasts
+-----------------------------------------------------
+For programmatic cleanup, e.g. on a route change:
+
+    import { closeAllDialogs, dismissAllToasts } from './src/index.js';
+
+    router.on('navigate', () => {
+      closeAllDialogs();
+      dismissAllToasts();
+    });
+
+--------------------------------------------------------------------------------
+6.  THEMING WITH CSS VARIABLES
+--------------------------------------------------------------------------------
+
+Every color, padding, and radius is a CSS custom property. Override them
+on `:root` (or any ancestor) AFTER linking `dialog.css`:
+
+    <link rel="stylesheet" href="./src/dialog.css" />
+    <style>
+      :root {
+        /* dialogs */
+        --dialog-bg:               #1a1a2e;
+        --dialog-body-color:       #e0e0e0;
+        --dialog-header-bg:        #16213e;
+        --dialog-title-color:      #ffffff;
+        --dialog-btn-primary-bg:   #e94560;
+        --dialog-radius:           12px;
+
+        /* progress */
+        --dialog-progress-fill-bg: #e94560;
+
+        /* toasts */
+        --dialog-toast-bg:         #16213e;
+        --dialog-toast-color:      #ffffff;
+      }
+    </style>
+
+For the full list, open `src/dialog.css` and search for `--dialog-`.
+
+--------------------------------------------------------------------------------
+7.  COMMON MISTAKES (AND THE ERRORS THEY PRODUCE)
+--------------------------------------------------------------------------------
+
+This is the section to come back to when the browser console turns red.
+
+7.1  "The resource from .../src/dialog.css was blocked due to MIME type
+     (text/html) mismatch (X-Content-Type-Options: nosniff)."
+     "Loading module from .../src/index.js was blocked because of a
+      disallowed MIME type (text/html)."
+
+   This is the error from the screenshot you sent. It means the browser
+   asked the server for a `.css` or `.js` file, but the server sent back
+   an HTML page (typically a 404 "Not Found" page) instead.
+
+   Translation: the URL in your <link> or <script> tag is wrong, and the
+   server returned its 404 page (which is HTML). Modern browsers refuse
+   to execute that as JavaScript or apply it as CSS for security reasons
+   ("MIME sniffing protection").
+
+   The cause in this project was that `index.html` referenced
+       ../src/dialog.css
+       ../src/index.js
+   from the project root. The leading `../` goes up one directory — out
+   of the project entirely. The correct path from the project root is
+       ./src/dialog.css
+       ./src/index.js
+   (or just `src/dialog.css` and `src/index.js`).
+
+   This has been fixed in `index.html` already. If you ever see this
+   error in your own integration:
+       1. Open DevTools -> Network tab.
+       2. Find the request that returned 200 (or 404) with type "html".
+       3. The URL is wrong — fix the path in your <link> or <script>.
+
+7.2  "Cannot use import statement outside a module"
+   You forgot `type="module"` on the <script> tag:
+       <script type="module"> ... </script>
+
+7.3  Dialogs appear but have no styling (look like raw HTML).
+   The CSS isn't loading. Either the path is wrong (see 7.1) or you
+   forgot the <link> entirely.
+
+7.4  "await is only valid in async functions"
+   You used `await` at the top level of a non-module script, or inside a
+   function that isn't marked `async`. Wrap your handler:
+       async () => { await alert(...) }
+
+7.5  Two progress bars open at once and only one shows.
+   This is by design: progress is meant to be the single piece of work
+   currently happening. If you really need two, refactor — usually a
+   sequential workflow makes more sense.
+
+--------------------------------------------------------------------------------
+8.  BUNDLING AND MINIFYING FOR PRODUCTION
+--------------------------------------------------------------------------------
+
+8.1  Why bundle?
+----------------
+When you ship to production:
+  * You don't want the browser to make 12 separate requests for 12 small
+    `.js` files. That is slow over a real network.
+  * You want the code minified (whitespace stripped, variables renamed)
+    so the download is smaller.
+  * You want one (or two) files cached aggressively by the CDN.
+
+A "bundler" reads `src/index.js`, follows every `import`, and writes one
+flat file that contains everything.
+
+8.2  esbuild — the easiest option, recommended for beginners
+------------------------------------------------------------
+esbuild is a single executable. It's fast (about 100x faster than older
+bundlers) and the command line is short enough to remember.
+
+   Install (you need Node.js):
+       npm install --save-dev esbuild
+
+   Build a minified ES-module bundle:
+       npx esbuild src/index.js ^
+         --bundle ^
+         --minify ^
+         --format=esm ^
+         --target=es2019 ^
+         --outfile=dist/popups.min.js
+
+   Build a "classic script" version (for older sites that don't use modules):
+       npx esbuild src/index.js ^
+         --bundle ^
+         --minify ^
+         --format=iife ^
+         --global-name=popups ^
+         --target=es2019 ^
+         --outfile=dist/popups.iife.min.js
+
+   Bundle and minify the CSS too:
+       npx esbuild src/dialog.css --bundle --minify --outfile=dist/dialog.min.css
+
+   Then ship the `dist/` folder. In your HTML use:
+       <link rel="stylesheet" href="./dist/dialog.min.css" />
+       <script type="module">
+         import { alert, toast, progress } from './dist/popups.min.js';
+       </script>
+
+   (The carets `^` above are PowerShell line-continuation. On macOS/Linux
+   shells use `\` instead, or put it all on one line.)
+
+8.3  Rollup — good when you publish to npm
+------------------------------------------
+Rollup produces cleaner output than esbuild and is the de-facto tool for
+publishable libraries. Install:
+
+       npm install --save-dev rollup @rollup/plugin-terser
+
+Create `rollup.config.js`:
+
+       import terser from '@rollup/plugin-terser';
+
+       export default {
+         input: 'src/index.js',
+         output: [
+           { file: 'dist/popups.esm.js',     format: 'es' },
+           { file: 'dist/popups.esm.min.js', format: 'es', plugins: [terser()] },
+           { file: 'dist/popups.umd.js',     format: 'umd', name: 'popups' },
+           { file: 'dist/popups.umd.min.js', format: 'umd', name: 'popups', plugins: [terser()] },
+         ],
+       };
+
+Then run:
+
+       npx rollup -c
+
+8.4  Vite — if you also want a dev server
+-----------------------------------------
+Vite gives you hot-reload during development and uses esbuild + Rollup
+under the hood for production builds.
+
+       npm create vite@latest my-app -- --template vanilla
+       (then copy the popups src/ folder into my-app/src/)
+
+`npm run dev` starts the dev server; `npm run build` produces an
+optimized `dist/`.
+
+8.5  Minifying just the CSS
+---------------------------
+If you don't want a JS bundler, you can still shrink the CSS:
+
+       npx clean-css-cli src/dialog.css -o dist/dialog.min.css
+
+Or use the CSS bundling line from 8.2.
+
+--------------------------------------------------------------------------------
+9.  MAINTAINING THE CODE OVER TIME
+--------------------------------------------------------------------------------
+
+A short checklist for the next person who edits this project (which may
+be Future-You in six months).
+
+A. Respect the layering rule. The dialog/ folder is infrastructure; the
+   presets/ folder is workflow. Presets call `openDialog`. They do not
+   reach into `dom.js`, `lifecycle.js`, etc. directly. The only files in
+   `presets/` that break that rule are `progress.js` and `toast.js`, and
+   only because they need a lifecycle different from the
+   "promise-resolves-on-click" model that openDialog provides. Resist
+   the urge to add more exceptions.
+
+B. Every new preset must:
+     1. Live in `src/presets/`.
+     2. Be re-exported from `src/index.js`.
+     3. Use the `dialog-*` CSS prefix for any new classes it introduces.
+     4. Add its CSS variables under a clear comment block in `dialog.css`.
+
+C. Style with custom properties, never with hard-coded colors. If you
+   write `color: #0066cc` directly in CSS, the consumer can't theme it.
+   Add a `--dialog-something` variable and reference it instead.
+
+D. No HTML strings. All DOM is built procedurally via the helpers in
+   `src/dialog/dom.js` — that's a project-wide rule and the reason the
+   code is safe against XSS even when a caller passes user-controlled
+   text. If you ever feel tempted to write `el.innerHTML = '...';`, use
+   `el.textContent = '...';` instead.
+
+E. Test the demo page after every change. `index.html` is the smoke
+   test. Click every button. If any of them stop working, your change
+   broke a public-facing API — back it out or update the demo.
+
+F. Versioning when you publish:
+     * Patch (1.0.x): bug fixes, no API change.
+     * Minor (1.x.0): new presets / new options. Old code keeps working.
+     * Major (x.0.0): removed or renamed APIs, changed defaults.
+
+G. Browser support. The code uses Pointer Events, CSS custom properties,
+   and ES modules. That means it supports every browser from ~2020
+   onward. If you need to support older browsers, run the bundler with
+   `--target=es2015` and add a Pointer Events polyfill.
+
+H. Accessibility — please don't regress these:
+     * Every dialog has `role="dialog"` and `aria-modal="true"`.
+     * `Escape` closes (unless the dialog is non-cancelable progress).
+     * Tab is trapped inside the dialog.
+     * Focus is restored to the element that opened the dialog.
+   The runtime handles all of this in `lifecycle.js`. New presets get it
+   for free as long as they go through `openDialog()`.
+
+--------------------------------------------------------------------------------
+10.  GLOSSARY
+--------------------------------------------------------------------------------
+
+ES Module
+    A `.js` file that uses `import` and `export`. Loaded by browsers when
+    the <script> tag has `type="module"`.
+
+Promise
+    A "value that will arrive later". You write
+        const x = await somethingAsync();
+    and the program pauses on that line until the result is ready.
+
+Deferred Promise
+    A Promise where the resolve/reject functions are stored for someone
+    else to call. popups uses this so the dialog's button orchestration
+    can resolve the outer Promise when the user clicks something.
+
+Modal
+    A UI element that blocks interaction with everything else until the
+    user dismisses it. alert / confirm / prompt / progress are modal.
+    toast is NOT modal.
+
+Determinate vs. indeterminate
+    A determinate progress bar knows the percentage complete. An
+    indeterminate bar just animates to show "something is happening".
+
+z-index stack
+    The browser layering order. When you open three dialogs, popups keeps
+    them in an array and assigns z-index values so the most recent is
+    on top. See `src/dialog/stack.js`.
+
+MIME type
+    The label a server attaches to a file ("text/javascript", "text/css",
+    "text/html"). Browsers refuse to execute a file as a script when the
+    label says it's HTML. See section 7.1.
+
+================================================================================
+  End of guide. Questions? Read the source — every file in src/ is
+  heavily commented. Start with src/index.js and follow the imports.
+================================================================================
