@@ -13,6 +13,16 @@
  * presses Cancel or Escape — matching how a 4D progress shows during a
  * long-running task and lets the operator abort.
  *
+ * Progress dialogs are registered with the dialog runtime, so
+ * closeDialog(p.id) and closeAllDialogs() reach them too. A programmatic
+ * close is treated as a cancellation — even when `cancelable` is false —
+ * because the work the dialog was reporting on should stop with it:
+ *   1. onCancel listeners fire (so the caller can abort the work),
+ *   2. the dialog closes,
+ *   3. the promise rejects with Error('cancel').
+ * The rejection's `action` property tells the causes apart:
+ *   'cancel' (Cancel button / .cancel()), 'escape', or 'programmatic'.
+ *
  * Usage (determinate):
  *   const p = progress({ title: 'Importing', message: 'Reading file...', cancelable: true });
  *   for (let i = 0; i <= 100; i++) {
@@ -28,12 +38,14 @@
  *
  * Cancel handling:
  *   p.onCancel(() => abortController.abort());
+ *   p.promise.catch((err) => console.log(err.message, err.action)); // 'cancel', 'programmatic'
  */
 
 import { createElement, appendChildren } from '../dialog/dom.js';
 import { mountDialog, unmountDialog } from '../dialog/lifecycle.js';
 import { stackPush, stackPop } from '../dialog/stack.js';
 import { attachMovable } from '../dialog/movable.js';
+import { registerDialog, unregisterDialog } from '../dialog/dialog.js';
 
 // ---------------------------------------------------------------------------
 // ID generation (separate counter from openDialog — kept private)
@@ -105,7 +117,7 @@ function composeProgress(opts) {
   if (!message) messageEl.style.display = 'none';
 
   // Progress track + fill
-  const track = createElement('div', { 'aria-hidden': 'true' }, ['dialog-progress-track']);
+  const track = createElement('div', {}, ['dialog-progress-track']);
   const fillEl = createElement(
     'div',
     { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' },
@@ -177,8 +189,10 @@ function composeProgress(opts) {
  * @property {(text: string) => void}    setTitle     Replace the header title text.
  * @property {() => void}                done         Close the dialog (resolves the promise).
  * @property {() => void}                cancel       Programmatically cancel (rejects the promise with 'cancel').
- * @property {(fn: () => void) => void}  onCancel     Register a callback fired when the user cancels.
- * @property {Promise<void>}             promise      Resolves on done(), rejects with 'cancel' on cancel/escape.
+ * @property {(fn: () => void) => void}  onCancel     Register a callback fired on any cancellation
+ *                                                    (Cancel, Escape, .cancel(), closeDialog / closeAllDialogs).
+ * @property {Promise<void>}             promise      Resolves on done(). Rejects with Error('cancel') on any
+ *                                                    cancellation; `err.action` is 'cancel' | 'escape' | 'programmatic'.
  * @property {string}                    id           The unique dialog ID.
  */
 
@@ -209,6 +223,10 @@ function progress(opts = {}) {
   let resolveFn;
   let rejectFn;
   const donePromise = new Promise((res, rej) => { resolveFn = res; rejectFn = rej; });
+  // Callers that only use done() never attach a handler; don't let a
+  // cancellation (e.g. closeAllDialogs on route change) surface as an
+  // unhandled rejection. Callers who await / .catch() still see it.
+  donePromise.catch(() => {});
 
   const cancelListeners = [];
   function fireCancelListeners() {
@@ -218,7 +236,6 @@ function progress(opts = {}) {
   }
 
   let settled = false;
-  let cancelled = false;
 
   function reindexNoop() { /* progress isn't promoted/reindexed beyond stackPop */ }
 
@@ -230,6 +247,7 @@ function progress(opts = {}) {
     lifecycleHandle.detachKeyboard();
     if (movableHandle) movableHandle.detach();
 
+    unregisterDialog(id);
     stackPop(id, reindexNoop);
     unmountDialog(id, overlay, container);
   }
@@ -240,22 +258,33 @@ function progress(opts = {}) {
     resolveFn();
   }
 
-  function cancel() {
+  /**
+   * The single cancellation path.
+   *
+   * @param {'cancel'|'escape'|'programmatic'} action
+   */
+  function cancelWith(action) {
     if (settled) return;
-    cancelled = true;
     fireCancelListeners();
     teardown();
-    rejectFn(new Error('cancel'));
+    const err = new Error('cancel');
+    err.action = action;
+    rejectFn(err);
   }
 
-  function handleCancelClick() { cancel(); }
+  function cancel() { cancelWith('cancel'); }
+
+  function handleCancelClick() { cancelWith('cancel'); }
 
   function onEscape() {
-    if (options.cancelable) cancel();
+    if (options.cancelable) cancelWith('escape');
     // else: ignore Escape — progress is not user-dismissable
   }
 
   const lifecycleHandle = mountDialog(id, overlay, container, zIndex, onEscape);
+
+  // closeDialog(id) / closeAllDialogs() arrive here with action 'programmatic'.
+  registerDialog(id, { overlay, close: cancelWith });
 
   let movableHandle = null;
   if (options.movable) {
@@ -273,7 +302,7 @@ function progress(opts = {}) {
     id,
     promise: donePromise,
     setProgress(percent) {
-      if (options.indeterminate) return;
+      if (settled || options.indeterminate) return;
       const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
       fillEl.style.width = `${clamped}%`;
       fillEl.setAttribute('aria-valuenow', String(clamped));
@@ -282,10 +311,12 @@ function progress(opts = {}) {
       }
     },
     setMessage(text) {
+      if (settled) return;
       messageEl.textContent = text || '';
       messageEl.style.display = text ? '' : 'none';
     },
     setTitle(text) {
+      if (settled) return;
       const titleEl = header.querySelector('.dialog-title');
       if (titleEl) titleEl.textContent = text || '';
     },

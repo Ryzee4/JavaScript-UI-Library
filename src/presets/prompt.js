@@ -2,7 +2,7 @@
  * prompt.js — Prompt workflow preset.
  *
  * Mirrors the semantics of window.prompt() but is Promise-based and accepts
- * a structured options object.
+ * a structured options object. Enter in the input submits.
  *
  * Usage:
  *   const result = await prompt({ message: 'Enter your name:' });
@@ -52,13 +52,14 @@ const PROMPT_DEFAULTS = {
  * @property {string} [cancelVariant]  Cancel button CSS variant. Default: 'secondary'.
  * @property {boolean} [movable]       Enable drag. Default: true.
  * @property {boolean} [closeOnOverlay] Close on overlay click. Default: false.
+ * @property {(id: string) => void} [onOpen] Called with the dialog id once it is open (for closeDialog).
  */
 
 /**
  * @typedef {object} PromptResult
  * @property {boolean}         confirmed  True if the user clicked submit.
  * @property {string|null}     value      The input value, or null if cancelled.
- * @property {string}          action     Raw action string.
+ * @property {string}          action     'submit' | 'cancel' | 'close' | 'escape' | 'programmatic'.
  */
 
 /**
@@ -78,6 +79,7 @@ function prompt(opts = {}) {
     inputPlaceholder: options.placeholder,
     movable:          options.movable,
     closeOnOverlay:   options.closeOnOverlay,
+    onOpen:           options.onOpen,
     buttons: [
       {
         label:   options.cancelLabel,
@@ -88,6 +90,7 @@ function prompt(opts = {}) {
         label:   options.submitLabel,
         variant: options.submitVariant,
         value:   'submit',
+        submit:  true,
       },
     ],
   }).then(function (result) {

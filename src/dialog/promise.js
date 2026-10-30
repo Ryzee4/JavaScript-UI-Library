@@ -19,11 +19,21 @@
 
 /**
  * @typedef {object} DialogResult
- * @property {string}          action       Button value or 'close' / 'escape'.
+ * @property {string}          action       Button value, or one of the dismissal actions:
+ *                                          'close' (× button / overlay click),
+ *                                          'escape' (Escape key),
+ *                                          'programmatic' (closeDialog / closeAllDialogs).
  * @property {string|undefined} inputValue  Present for prompt-style dialogs.
  * @property {Object<string,*>|undefined} fieldValues  Present for form (multi-field) dialogs.
- * @property {boolean}         confirmed    True when action is not 'close' or 'escape'.
+ * @property {boolean}         confirmed    False for any dismissal action, true otherwise.
  */
+
+// ---------------------------------------------------------------------------
+// Dismissal actions
+// ---------------------------------------------------------------------------
+
+/** Actions that mean "closed without choosing a button". */
+const DISMISS_ACTIONS = new Set(['close', 'escape', 'programmatic']);
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -55,7 +65,7 @@ function createDeferred() {
  * @returns {DialogResult}
  */
 function buildResult(action, inputValue, fieldValues) {
-  const dismissed = action === 'close' || action === 'escape';
+  const dismissed = DISMISS_ACTIONS.has(action);
   return {
     action,
     inputValue:  inputValue  !== undefined ? inputValue  : undefined,
@@ -64,4 +74,4 @@ function buildResult(action, inputValue, fieldValues) {
   };
 }
 
-export { createDeferred, buildResult };
+export { createDeferred, buildResult, DISMISS_ACTIONS };

@@ -7,8 +7,13 @@
  *
  * Like prompt/confirm, this is a pure wrapper around openDialog — the
  * preset itself never touches the DOM. composeDialog (in dom.js) builds
- * the field rows from the `fields` config, dialog.js snapshots their
- * values on settle, and we just reshape the result here.
+ * the field rows from the `fields` config, dialog.js validates them when
+ * the submit button (or Enter in a single-line field) fires, snapshots
+ * their values on settle, and we just reshape the result here.
+ *
+ * Validation: `required` (any type; whitespace-only text counts as empty,
+ * an unchecked required checkbox is missing), number `min` / `max` / `step`,
+ * and email format. Cancel, ×, Escape and overlay click skip validation.
  *
  * Usage:
  *   const result = await form({
@@ -54,7 +59,7 @@ const FORM_DEFAULTS = {
  * @typedef {object} FormResult
  * @property {boolean}                   confirmed  True if the user clicked submit.
  * @property {Object<string,*>|null}     values     The values map keyed by field name, or null on cancel/close.
- * @property {string}                    action     'submit' | 'cancel' | 'close' | 'escape'.
+ * @property {string}                    action     'submit' | 'cancel' | 'close' | 'escape' | 'programmatic'.
  */
 
 /**
@@ -69,6 +74,7 @@ const FORM_DEFAULTS = {
  * @property {boolean}          [movable]
  * @property {boolean}          [resizable]
  * @property {boolean}          [closeOnOverlay]
+ * @property {(id: string) => void} [onOpen]  Called with the dialog id once it is open (for closeDialog).
  */
 
 /**
@@ -81,7 +87,7 @@ function form(opts = {}) {
   const options = Object.assign({}, FORM_DEFAULTS, opts);
 
   // Auto-focus the first non-checkbox field if no field opted into autofocus.
-  const fields = options.fields.map((f, i) => ({ ...f }));
+  const fields = options.fields.map((f) => ({ ...f }));
   const hasExplicitAutofocus = fields.some((f) => f.autofocus);
   if (!hasExplicitAutofocus) {
     const idx = fields.findIndex((f) => (f.type || 'text') !== 'checkbox');
@@ -95,9 +101,10 @@ function form(opts = {}) {
     movable:        options.movable,
     resizable:      options.resizable,
     closeOnOverlay: options.closeOnOverlay,
+    onOpen:         options.onOpen,
     buttons: [
       { label: options.cancelLabel, variant: options.cancelVariant, value: 'cancel' },
-      { label: options.submitLabel, variant: options.submitVariant, value: 'submit' },
+      { label: options.submitLabel, variant: options.submitVariant, value: 'submit', submit: true },
     ],
   }).then(function (result) {
     const confirmed = result.action === 'submit';

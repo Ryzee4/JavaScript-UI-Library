@@ -47,12 +47,13 @@ const CONFIRM_DEFAULTS = {
  * @property {string} [cancelVariant]   Cancel button CSS variant. Default: 'secondary'.
  * @property {boolean} [movable]        Enable drag. Default: true.
  * @property {boolean} [closeOnOverlay] Close on overlay click. Default: false.
+ * @property {(id: string) => void} [onOpen] Called with the dialog id once it is open (for closeDialog).
  */
 
 /**
  * @typedef {object} ConfirmResult
  * @property {boolean} confirmed   True if the user clicked the confirm button.
- * @property {string}  action      Raw action string ('confirm' | 'cancel' | 'close' | 'escape').
+ * @property {string}  action      Raw action string ('confirm' | 'cancel' | 'close' | 'escape' | 'programmatic').
  */
 
 /**
@@ -69,6 +70,7 @@ function confirm(opts = {}) {
     message:        options.message,
     movable:        options.movable,
     closeOnOverlay: options.closeOnOverlay,
+    onOpen:         options.onOpen,
     buttons: [
       {
         label:   options.cancelLabel,

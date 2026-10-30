@@ -65,6 +65,19 @@ function getContainer(position) {
 }
 
 // ---------------------------------------------------------------------------
+// Live toast registry (id → dismiss)
+// ---------------------------------------------------------------------------
+
+/**
+ * Every toast on screen, keyed by id. dismissAllToasts() calls these
+ * directly, so non-dismissible toasts animate out and clear their timers
+ * exactly like dismissible ones.
+ *
+ * @type {Map<string, () => void>}
+ */
+const liveToasts = new Map();
+
+// ---------------------------------------------------------------------------
 // Toast element
 // ---------------------------------------------------------------------------
 
@@ -174,6 +187,7 @@ function toast(message, opts = {}) {
   function dismiss() {
     if (dismissed) return;
     dismissed = true;
+    liveToasts.delete(id);
 
     if (timeoutId !== null) {
       clearTimeout(timeoutId);
@@ -208,6 +222,7 @@ function toast(message, opts = {}) {
     let startedAt = Date.now();
 
     function startTimer() {
+      if (dismissed) return;
       startedAt = Date.now();
       timeoutId = setTimeout(dismiss, remaining);
     }
@@ -226,21 +241,19 @@ function toast(message, opts = {}) {
     startTimer();
   }
 
+  liveToasts.set(id, dismiss);
+
   return { id, dismiss };
 }
 
 /**
- * Dismiss every toast currently on screen.
+ * Dismiss every toast currently on screen, dismissible or not. Each one
+ * animates out and has its auto-dismiss timer cleared.
  */
 function dismissAllToasts() {
-  for (const container of containers.values()) {
-    const items = Array.from(container.querySelectorAll('.dialog-toast'));
-    for (const el of items) {
-      // Find the dismiss handler by simulating a close-click — fallback to direct removal.
-      const closeBtn = el.querySelector('.dialog-toast-close');
-      if (closeBtn) closeBtn.click();
-      else if (el.parentNode) el.parentNode.removeChild(el);
-    }
+  // Snapshot: dismiss() removes its own entry.
+  for (const dismiss of Array.from(liveToasts.values())) {
+    dismiss();
   }
 }
 

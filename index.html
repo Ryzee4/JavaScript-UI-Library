@@ -412,11 +412,9 @@
     ];
 
     document.getElementById('btn-menu-button').addEventListener('click', async (event) => {
-      const rect = event.currentTarget.getBoundingClientRect();
       const choice = await contextMenu({
-        x: rect.left,
-        y: rect.bottom + 4,
-        items: menuItems,
+        anchor: event.currentTarget,
+        items:  menuItems,
       });
       writeLog('contextMenu (button)', { choice });
     });

@@ -8,8 +8,10 @@
  *   - Promise orchestration (promise.js)
  *   - Stack management (stack.js)
  *   - Movable dialogs  (movable.js)
+ *   - Resizable dialogs (resizable.js)
+ *   - Field validation (validation.js)
  *
- * Workflow presets (alert, confirm, prompt) consume openDialog() and treat
+ * Workflow presets (alert, confirm, prompt, form) consume openDialog() and treat
  * this module as a black-box runtime. Infrastructure concerns such as z-index,
  * focus trapping, animations, and DOM teardown are never repeated in presets.
  *
@@ -21,6 +23,7 @@ import { composeDialog }                   from './dom.js';
 import { mountDialog, unmountDialog, applyZIndex } from './lifecycle.js';
 import { orchestrateButtons, focusInitial } from './buttons.js';
 import { createDeferred, buildResult }     from './promise.js';
+import { validateFields, attachErrorClearing } from './validation.js';
 import { stackPush, stackPop, stackPromote } from './stack.js';
 import { attachMovable }                   from './movable.js';
 import { attachResizable }                 from './resizable.js';
@@ -42,11 +45,42 @@ function generateId() {
 }
 
 // ---------------------------------------------------------------------------
-// Active dialog registry (id → { overlay, container, deferred })
+// Active dialog registry (id → { overlay?, close })
 // ---------------------------------------------------------------------------
 
-/** @type {Map<string, { overlay: HTMLElement, container: HTMLElement, deferred: import('./promise.js').DialogDeferred, movable: { detach: () => void } | null, buttons: { detach: () => void }, keyboard: { detachKeyboard: () => void } }>} */
+/**
+ * Every open dialog — openDialog() instances and progress() dialogs alike —
+ * registers a `close` function here so closeDialog / closeAllDialogs can
+ * reach it. `close` must route through the dialog's own single teardown path.
+ *
+ * @typedef {object} RegistryEntry
+ * @property {(action: string) => void} close
+ * @property {HTMLElement}              [overlay]   Present when the runtime should reindex it.
+ */
+
+/** @type {Map<string, RegistryEntry>} */
 const registry = new Map();
+
+/**
+ * Registers an open dialog so it can be closed programmatically.
+ * Used by openDialog() and by presets that manage their own lifecycle
+ * (progress.js).
+ *
+ * @param {string}        id
+ * @param {RegistryEntry} entry
+ */
+function registerDialog(id, entry) {
+  registry.set(id, entry);
+}
+
+/**
+ * Removes a dialog from the registry. Call once its teardown has begun.
+ *
+ * @param {string} id
+ */
+function unregisterDialog(id) {
+  registry.delete(id);
+}
 
 // ---------------------------------------------------------------------------
 // Reindex callback (used by stack on pop/promote)
@@ -60,7 +94,7 @@ const registry = new Map();
  */
 function reindexDialog(id, z) {
   const entry = registry.get(id);
-  if (entry) applyZIndex(entry.overlay, z);
+  if (entry && entry.overlay) applyZIndex(entry.overlay, z);
 }
 
 // ---------------------------------------------------------------------------
@@ -68,21 +102,35 @@ function reindexDialog(id, z) {
 // ---------------------------------------------------------------------------
 
 /**
+ * @typedef {object} DialogButton
+ * @property {string}  label
+ * @property {string}  value      Resolved as `result.action` when clicked.
+ * @property {string}  [variant]  'primary' | 'secondary' | 'danger'. Default 'primary'.
+ * @property {boolean} [submit]   The submit button: validates `fields` before
+ *                                settling, and is triggered by Enter in a
+ *                                single-line input. At most one per dialog.
+ */
+
+/**
  * @typedef {object} OpenDialogOptions
  * @property {string}   [title]              Dialog header title.
- * @property {string}   [message]            Body message text.
+ * @property {string}   [message]            Body message text. `\n` renders as a line break.
  * @property {boolean}  [hasInput]           Render a text input in the body.
  * @property {string}   [inputDefault]       Pre-filled input value.
  * @property {string}   [inputPlaceholder]   Input placeholder text.
+ * @property {import('./dom.js').FieldDef[]} [fields]  Form fields rendered in the body.
  * @property {boolean}  [movable]            Enable header-drag. Default: true.
+ * @property {boolean}  [resizable]          Add an SE-corner resize handle. Default: false.
  * @property {boolean}  [closeOnOverlay]     Close when overlay is clicked. Default: true.
- * @property {Array<{ label: string, variant?: string, value: string }>} buttons
- *                                           Footer buttons. Each must have a value.
+ * @property {(id: string) => void} [onOpen] Called synchronously with the dialog id once
+ *                                           it is mounted, e.g. to keep it for closeDialog().
+ * @property {DialogButton[]} buttons        Footer buttons. Each must have a value.
  */
 
 /**
  * Opens a dialog and returns a Promise that resolves with a DialogResult
- * when the user dismisses it via any button, the × close button, or Escape.
+ * when the user dismisses it via any button, the × close button, Escape,
+ * an overlay click, or closeDialog().
  *
  * @param {OpenDialogOptions} opts
  * @returns {Promise<import('./promise.js').DialogResult>}
@@ -98,11 +146,15 @@ function openDialog(opts) {
     movable            = true,
     resizable          = false,
     closeOnOverlay     = true,
+    onOpen             = null,
     buttons            = [],
   } = opts;
 
   const id       = generateId();
   const deferred = createDeferred();
+
+  const submitButton = buttons.find((b) => b.submit);
+  const submitAction = submitButton ? submitButton.value : null;
 
   // 1. Compose DOM
   const nodes = composeDialog({
@@ -121,20 +173,21 @@ function openDialog(opts) {
   // 2. Push onto stack → get z-index
   const zIndex = stackPush(id);
 
-  // 3. Wire button orchestration
-  const buttonHandle = orchestrateButtons(container, input, settle);
+  // 3. Wire button orchestration (clicks + Enter-to-submit)
+  const buttonHandle  = orchestrateButtons(container, input, settle);
+  const errorClearing = attachErrorClearing(fieldHandles);
 
   // 4. Overlay click-to-close
-  if (closeOnOverlay) {
-    overlay.addEventListener('click', function handleOverlayClick(event) {
-      if (event.target === overlay) settle('close');
-    });
+  function handleOverlayClick(event) {
+    if (event.target === overlay) settle('close');
   }
+  if (closeOnOverlay) overlay.addEventListener('click', handleOverlayClick);
 
   // 5. Promote to top on container pointer-down (user clicked an open dialog)
-  container.addEventListener('pointerdown', function () {
+  function handleContainerPointerDown() {
     stackPromote(id, reindexDialog);
-  });
+  }
+  container.addEventListener('pointerdown', handleContainerPointerDown);
 
   // 6. Mount into DOM with keyboard trap
   const lifecycleHandle = mountDialog(id, overlay, container, zIndex, function onEscape() {
@@ -158,20 +211,12 @@ function openDialog(opts) {
   // 8. Initial focus
   focusInitial(container, input);
 
-  // 9. Register in registry
-  registry.set(id, {
-    overlay,
-    container,
-    deferred,
-    movable:   movableHandle,
-    resizable: resizableHandle,
-    buttons:   buttonHandle,
-    keyboard:  lifecycleHandle,
-    fields:    fieldHandles,
-  });
+  // 9. Register so closeDialog / closeAllDialogs can reach this dialog
+  registerDialog(id, { overlay, close: settle });
 
   // ---------------------------------------------------------------------------
-  // Settlement — called once, then tears down the dialog
+  // Settlement — the single teardown path. Every way of closing the dialog
+  // (buttons, Enter, ×, Escape, overlay, closeDialog) ends up here.
   // ---------------------------------------------------------------------------
 
   let settled = false;
@@ -182,18 +227,29 @@ function openDialog(opts) {
    */
   async function settle(action, inputValue) {
     if (settled) return;
+
+    // Only the submit action is gated by validation; dismissals and other
+    // buttons always close.
+    if (action === submitAction && fieldHandles.length > 0 && !validateFields(fieldHandles)) {
+      return;
+    }
+
     settled = true;
 
-    // Snapshot field values BEFORE detaching so we read live DOM state.
+    // Snapshot values BEFORE detaching so we read live DOM state.
     let fieldValues;
-    if (fieldHandles && fieldHandles.length > 0) {
+    if (fieldHandles.length > 0) {
       fieldValues = {};
       for (const fh of fieldHandles) fieldValues[fh.name] = fh.get();
     }
+    if (inputValue === undefined && input) inputValue = input.value;
 
     // Detach listeners before animation starts to prevent double-resolve
     buttonHandle.detach();
+    errorClearing.detach();
     lifecycleHandle.detachKeyboard();
+    overlay.removeEventListener('click', handleOverlayClick);
+    container.removeEventListener('pointerdown', handleContainerPointerDown);
     if (movableHandle)   movableHandle.detach();
     if (resizableHandle) resizableHandle.detach();
 
@@ -204,11 +260,13 @@ function openDialog(opts) {
     await unmountDialog(id, overlay, container);
 
     // Remove from registry
-    registry.delete(id);
+    unregisterDialog(id);
 
     // Resolve the caller's promise
     deferred.resolve(buildResult(action, inputValue, fieldValues));
   }
+
+  if (typeof onOpen === 'function') onOpen(id);
 
   return deferred.promise;
 }
@@ -218,43 +276,26 @@ function openDialog(opts) {
 // ---------------------------------------------------------------------------
 
 /**
- * Closes a specific dialog by id, resolving with action='close'.
- * Useful for programmatically dismissing dialogs from outside.
+ * Closes a specific dialog by id. openDialog() dialogs (and the presets built
+ * on it) resolve with action 'programmatic' and `confirmed: false`; progress
+ * dialogs are cancelled (see presets/progress.js). Unknown or already-closing
+ * ids are ignored.
  *
  * @param {string} id
  */
 function closeDialog(id) {
   const entry = registry.get(id);
-  if (!entry) return;
-
-  // Trigger settle via the keyboard handler pathway
-  entry.keyboard.detachKeyboard();
-  entry.buttons.detach();
-  if (entry.movable)   entry.movable.detach();
-  if (entry.resizable) entry.resizable.detach();
-
-  // Snapshot field values for the result.
-  let fieldValues;
-  if (entry.fields && entry.fields.length > 0) {
-    fieldValues = {};
-    for (const fh of entry.fields) fieldValues[fh.name] = fh.get();
-  }
-
-  stackPop(id, reindexDialog);
-
-  unmountDialog(id, entry.overlay, entry.container).then(() => {
-    registry.delete(id);
-    entry.deferred.resolve(buildResult('close', undefined, fieldValues));
-  });
+  if (entry) entry.close('programmatic');
 }
 
 /**
- * Closes all currently open dialogs, resolving each with action='close'.
+ * Closes every open dialog, including progress dialogs.
  */
 function closeAllDialogs() {
-  for (const id of registry.keys()) {
+  // Snapshot: entries remove themselves as they finish closing.
+  for (const id of Array.from(registry.keys())) {
     closeDialog(id);
   }
 }
 
-export { openDialog, closeDialog, closeAllDialogs };
+export { openDialog, closeDialog, closeAllDialogs, registerDialog, unregisterDialog };

@@ -5,7 +5,37 @@
  * Each button carries a `data-dialog-action` attribute that is forwarded
  * as the resolved value so the Promise layer can act on it without knowing
  * DOM structure.
+ *
+ * Enter in a single-line text field triggers the button marked
+ * `data-dialog-submit`, through the same callback a click would use.
  */
+
+// ---------------------------------------------------------------------------
+// Enter-to-submit
+// ---------------------------------------------------------------------------
+
+/** Input types where Enter means "submit", as in a native <form>. */
+const SUBMITTING_INPUT_TYPES = new Set([
+  'text', 'password', 'email', 'number', 'search', 'tel', 'url',
+]);
+
+/**
+ * Whether an Enter keydown on this event should submit the dialog.
+ * Textareas (newline), selects, checkboxes and buttons keep their own
+ * Enter behavior; IME composition (e.g. confirming a Japanese candidate)
+ * must not submit either.
+ *
+ * @param {KeyboardEvent} event
+ * @returns {boolean}
+ */
+function isSubmitEnter(event) {
+  if (event.key !== 'Enter') return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
+
+  const target = event.target;
+  return target instanceof HTMLInputElement && SUBMITTING_INPUT_TYPES.has(target.type);
+}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -13,13 +43,15 @@
 
 /**
  * @callback ResolveCallback
- * @param {string} action   The `data-dialog-action` value of the clicked button,
- *                          or the string `'close'` for the × button.
+ * @param {string} action   The `data-dialog-action` value of the clicked button
+ *                          (or of the submit button, on Enter), or the string
+ *                          `'close'` for the × button.
  * @param {string} [inputValue]  Present only when the dialog contains an input.
  */
 
 /**
- * Attaches click listeners to all dialog action buttons.
+ * Attaches click listeners to all dialog action buttons, plus the
+ * Enter-to-submit keydown listener.
  * Returns a detach function to clean up listeners on teardown.
  *
  * @param {HTMLElement}        container  The dialog container element.
@@ -39,10 +71,22 @@ function orchestrateButtons(container, input, resolve) {
     resolve(action, inputVal);
   }
 
-  container.addEventListener('click', handleClick);
+  function handleKeydown(event) {
+    if (!isSubmitEnter(event)) return;
+
+    const submitBtn = container.querySelector('[data-dialog-submit]');
+    if (!submitBtn || submitBtn.disabled) return;
+
+    event.preventDefault();
+    resolve(submitBtn.getAttribute('data-dialog-action'), input ? input.value : undefined);
+  }
+
+  container.addEventListener('click',   handleClick);
+  container.addEventListener('keydown', handleKeydown);
 
   function detach() {
-    container.removeEventListener('click', handleClick);
+    container.removeEventListener('click',   handleClick);
+    container.removeEventListener('keydown', handleKeydown);
   }
 
   return { detach };

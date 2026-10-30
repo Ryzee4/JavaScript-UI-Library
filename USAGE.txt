@@ -212,7 +212,7 @@ Yes/no question. Resolves with `{ confirmed: boolean, action: string }`.
       confirmVariant: 'danger',
       cancelLabel:    'Keep',
     });
-    // result.action is 'confirm' | 'cancel' | 'close' | 'escape'
+    // result.action is 'confirm' | 'cancel' | 'close' | 'escape' | 'programmatic'
 
 
 5.3  prompt
@@ -356,6 +356,18 @@ For programmatic cleanup, e.g. on a route change:
       closeAllDialogs();
       dismissAllToasts();
     });
+
+Dialogs closed this way resolve with action 'programmatic' (and
+confirmed: false), so you can tell them apart from the user pressing x.
+Open progress() dialogs are closed too: their onCancel listeners fire and
+their promise rejects with Error('cancel') whose .action is 'programmatic'.
+
+To close one specific dialog, get its id from the onOpen option:
+
+    let id;
+    confirm({ message: 'Leave?', onOpen: (x) => { id = x; } });
+    closeDialog(id);
+
 
 --------------------------------------------------------------------------------
 6.  THEMING WITH CSS VARIABLES

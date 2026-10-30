@@ -129,16 +129,16 @@ function createBody(id, message = '') {
 /**
  * Creates a text input element for prompt-style dialogs.
  *
- * @param {string} [defaultValue]
- * @param {string} [placeholder]
+ * @param {string}  [defaultValue]
+ * @param {string}  [placeholder]
+ * @param {boolean} [hasSubmit]   Whether Enter submits the dialog.
  * @returns {HTMLInputElement}
  */
-function createInput(defaultValue = '', placeholder = '') {
-  const input = createElement(
-    'input',
-    { type: 'text', value: defaultValue, placeholder },
-    ['dialog-input'],
-  );
+function createInput(defaultValue = '', placeholder = '', hasSubmit = false) {
+  const attrs = { type: 'text', value: defaultValue, placeholder };
+  // Mobile keyboards label their return key from this; Enter submits (see buttons.js).
+  if (hasSubmit) attrs.enterkeyhint = 'done';
+  const input = createElement('input', attrs, ['dialog-input']);
   return /** @type {HTMLInputElement} */ (input);
 }
 
@@ -164,6 +164,7 @@ function createFooter() {
  * @property {string}                                                 [placeholder]
  * @property {boolean}                                                [required]
  * @property {boolean}                                                [autofocus]
+ * @property {string}                                                 [autocomplete]   Passed through to the control (e.g. 'email', 'off').
  * @property {Array<{value:string, label:string}>}                    [options]        For 'select'.
  * @property {number}                                                 [rows]           For 'textarea'. Default 3.
  * @property {number}                                                 [min]            For 'number'.
@@ -175,6 +176,8 @@ function createFooter() {
  * @typedef {object} FieldHandle
  * @property {HTMLElement} row     Wrapper row appended into the body.
  * @property {HTMLElement} control The interactive control (input/select/textarea).
+ * @property {HTMLElement} errorEl Validation message element (hidden while valid).
+ * @property {FieldDef}    def     The field definition the row was built from.
  * @property {string}      name
  * @property {() => *}     get     Reads the current value (boolean | number | string | null).
  */
@@ -183,9 +186,11 @@ function createFooter() {
  * Builds a single labeled field row.
  *
  * @param {FieldDef} field
+ * @param {string}   controlId   Unique DOM id for the control (label + error linkage).
+ * @param {boolean}  [hasSubmit] Whether Enter in a single-line field submits the dialog.
  * @returns {FieldHandle}
  */
-function createField(field) {
+function createField(field, controlId, hasSubmit = false) {
   const {
     name,
     label = '',
@@ -194,6 +199,7 @@ function createField(field) {
     placeholder = '',
     required = false,
     autofocus = false,
+    autocomplete,
     options = [],
     rows = 3,
     min,
@@ -202,6 +208,7 @@ function createField(field) {
   } = field;
 
   const row = createElement('div', {}, ['dialog-form-field', `dialog-form-field--${type}`]);
+  const errorId = `${controlId}-error`;
 
   let control;
 
@@ -210,7 +217,7 @@ function createField(field) {
     const wrap = createElement('label', {}, ['dialog-form-label', 'dialog-form-label--inline']);
     control = /** @type {HTMLInputElement} */ (createElement(
       'input',
-      { type: 'checkbox', 'data-field-name': name },
+      { type: 'checkbox', id: controlId, 'data-field-name': name },
       ['dialog-form-checkbox'],
     ));
     if (defaultValue) control.checked = true;
@@ -224,7 +231,7 @@ function createField(field) {
     row.appendChild(wrap);
   } else {
     if (label) {
-      const labelEl = createElement('label', {}, ['dialog-form-label']);
+      const labelEl = createElement('label', { for: controlId }, ['dialog-form-label']);
       labelEl.textContent = label;
       row.appendChild(labelEl);
     }
@@ -232,14 +239,14 @@ function createField(field) {
     if (type === 'textarea') {
       control = /** @type {HTMLTextAreaElement} */ (createElement(
         'textarea',
-        { 'data-field-name': name, rows: String(rows), placeholder },
+        { id: controlId, 'data-field-name': name, rows: String(rows), placeholder },
         ['dialog-form-control'],
       ));
       if (defaultValue != null) control.value = String(defaultValue);
     } else if (type === 'select') {
       control = /** @type {HTMLSelectElement} */ (createElement(
         'select',
-        { 'data-field-name': name },
+        { id: controlId, 'data-field-name': name },
         ['dialog-form-control'],
       ));
       for (const opt of options) {
@@ -253,6 +260,7 @@ function createField(field) {
     } else {
       const attrs = {
         type,
+        id: controlId,
         'data-field-name': name,
         value: defaultValue != null ? String(defaultValue) : '',
         placeholder,
@@ -260,13 +268,23 @@ function createField(field) {
       if (min  != null) attrs.min  = String(min);
       if (max  != null) attrs.max  = String(max);
       if (step != null) attrs.step = String(step);
+      // Mobile keyboards label their return key from this; Enter submits (see buttons.js).
+      if (hasSubmit) attrs.enterkeyhint = 'done';
       control = createElement('input', attrs, ['dialog-form-control']);
-      if (required) control.required = true;
     }
 
     if (autofocus) control.setAttribute('data-autofocus', 'true');
     row.appendChild(control);
   }
+
+  if (required) control.required = true;
+  if (autocomplete != null) control.setAttribute('autocomplete', String(autocomplete));
+  control.setAttribute('aria-describedby', errorId);
+
+  // Always present so aria-describedby resolves; hidden until validation fails.
+  const errorEl = createElement('div', { id: errorId, 'aria-live': 'polite' }, ['dialog-form-error']);
+  errorEl.hidden = true;
+  row.appendChild(errorEl);
 
   function get() {
     if (type === 'checkbox') return control.checked;
@@ -279,7 +297,7 @@ function createField(field) {
     return control.value;
   }
 
-  return { row, control, name, get };
+  return { row, control, errorEl, def: field, name, get };
 }
 
 /**
@@ -289,14 +307,14 @@ function createField(field) {
  * @param {string}   opts.label      Visible button text.
  * @param {string}   opts.variant    CSS variant class ('primary' | 'secondary' | 'danger').
  * @param {string}   [opts.value]    Data value attached to the button.
+ * @param {boolean}  [opts.submit]   Marks the submit button: validates fields and is triggered by Enter.
  * @returns {HTMLButtonElement}
  */
-function createButton({ label, variant = 'primary', value = '' }) {
-  const btn = createElement(
-    'button',
-    { type: 'button', 'data-dialog-action': value },
-    ['dialog-btn', `dialog-btn--${variant}`],
-  );
+function createButton({ label, variant = 'primary', value = '', submit = false }) {
+  const attrs = { type: 'button', 'data-dialog-action': value };
+  if (submit) attrs['data-dialog-submit'] = 'true';
+
+  const btn = createElement('button', attrs, ['dialog-btn', `dialog-btn--${variant}`]);
   btn.textContent = label;
   return /** @type {HTMLButtonElement} */ (btn);
 }
@@ -328,7 +346,7 @@ function createButton({ label, variant = 'primary', value = '' }) {
  * @param {string}   [opts.inputDefault]
  * @param {string}   [opts.inputPlaceholder]
  * @param {FieldDef[]} [opts.fields]
- * @param {Array<{label:string, variant:string, value:string}>} opts.buttons
+ * @param {Array<{label:string, variant:string, value:string, submit?:boolean}>} opts.buttons
  * @returns {DialogNodes}
  */
 function composeDialog(opts) {
@@ -349,9 +367,11 @@ function composeDialog(opts) {
   const body      = createBody(id, message);
   const footer    = createFooter();
 
+  const hasSubmit = buttons.some((b) => b.submit);
+
   let input = null;
   if (hasInput) {
-    input = createInput(inputDefault, inputPlaceholder);
+    input = createInput(inputDefault, inputPlaceholder, hasSubmit);
     body.appendChild(input);
   }
 
@@ -359,11 +379,11 @@ function composeDialog(opts) {
   const fieldHandles = [];
   if (fields.length > 0) {
     const form = createElement('div', {}, ['dialog-form']);
-    for (const f of fields) {
-      const handle = createField(f);
+    fields.forEach((f, i) => {
+      const handle = createField(f, `${id}-field-${i}`, hasSubmit);
       form.appendChild(handle.row);
       fieldHandles.push(handle);
-    }
+    });
     body.appendChild(form);
   }
 

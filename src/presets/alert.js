@@ -40,6 +40,7 @@ const ALERT_DEFAULTS = {
  * @property {string} [okVariant]      OK button CSS variant. Default: 'primary'.
  * @property {boolean} [movable]       Enable drag. Default: true.
  * @property {boolean} [closeOnOverlay] Close on overlay click. Default: false.
+ * @property {(id: string) => void} [onOpen] Called with the dialog id once it is open (for closeDialog).
  */
 
 /**
@@ -56,6 +57,7 @@ function alert(opts = {}) {
     message:        options.message,
     movable:        options.movable,
     closeOnOverlay: options.closeOnOverlay,
+    onOpen:         options.onOpen,
     buttons: [
       {
         label:   options.okLabel,

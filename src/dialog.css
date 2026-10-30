@@ -3,14 +3,23 @@
  * Uses CSS custom properties so consumers can override the entire visual
  * system by reassigning variables at :root or any ancestor scope.
  * No styles are injected via JavaScript — link this file manually.
+ *
+ * Every default is declared on :where(:root), which has zero specificity,
+ * so a consumer's plain `:root { --dialog-…: … }` always wins — in light
+ * and dark mode alike, regardless of stylesheet order.
+ *
+ * Dark mode: a built-in dark palette (bottom of this file) applies under
+ * `prefers-color-scheme: dark`. Opt out with <html data-dialog-theme="light">,
+ * force it with <html data-dialog-theme="dark">.
  */
 
 /* ---------------------------------------------------------------------------
    Design tokens
    --------------------------------------------------------------------------- */
 
-:root {
+:where(:root) {
   /* Surface */
+  --dialog-color-scheme:       normal;   /* native controls (checkbox, select popup, spinners) */
   --dialog-overlay-bg:         rgba(0, 0, 0, 0.55);
   --dialog-bg:                 #ffffff;
   --dialog-border:             1px solid rgba(0, 0, 0, 0.12);
@@ -21,6 +30,8 @@
   --dialog-min-width:          320px;
   --dialog-max-width:          480px;
   --dialog-padding:            1.25rem;
+  --dialog-viewport-margin:    1rem;     /* space kept around a dialog at max-height */
+  --dialog-touch-target:       44px;     /* minimum hit size on coarse pointers */
 
   /* Header */
   --dialog-header-bg:          #f5f5f5;
@@ -28,6 +39,9 @@
   --dialog-title-font-size:    1rem;
   --dialog-title-font-weight:  600;
   --dialog-title-color:        #111111;
+  --dialog-close-color:        #666666;
+  --dialog-close-hover-color:  #111111;
+  --dialog-close-hover-bg:     rgba(0, 0, 0, 0.08);
 
   /* Body */
   --dialog-body-font-size:     0.9375rem;
@@ -35,12 +49,20 @@
   --dialog-body-line-height:   1.6;
 
   /* Input */
+  --dialog-input-bg:           #ffffff;
   --dialog-input-border:       1px solid #cccccc;
   --dialog-input-radius:       4px;
   --dialog-input-padding:      0.5rem 0.625rem;
   --dialog-input-font-size:    0.9375rem;
   --dialog-input-focus-border: #0066cc;
   --dialog-input-focus-shadow: 0 0 0 3px rgba(0, 102, 204, 0.18);
+  --dialog-input-min-font-size: 16px;    /* iOS Safari zooms into inputs below 16px */
+
+  /* Validation */
+  --dialog-error-color:        #d32f2f;
+  --dialog-error-font-size:    0.8125rem;
+  --dialog-input-invalid-border: #d32f2f;
+  --dialog-input-invalid-shadow: 0 0 0 3px rgba(211, 47, 47, 0.18);
 
   /* Footer */
   --dialog-footer-gap:         0.5rem;
@@ -84,6 +106,11 @@
   background: var(--dialog-overlay-bg);
   opacity: 0;
   transition: opacity var(--dialog-transition-duration) var(--dialog-transition-easing);
+  /* Keep dialogs clear of notches / home indicators (needs viewport-fit=cover to be non-zero). */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+           env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  box-sizing: border-box;
+  overscroll-behavior: contain;
   /* z-index set inline by runtime */
 }
 
@@ -102,6 +129,11 @@
   min-width: var(--dialog-min-width);
   max-width: var(--dialog-max-width);
   width: 100%;
+  /* Header and footer stay visible; .dialog-body scrolls between them. */
+  max-height: calc(100vh - 2 * var(--dialog-viewport-margin));
+  max-height: calc(100dvh - 2 * var(--dialog-viewport-margin));
+  box-sizing: border-box;
+  color-scheme: var(--dialog-color-scheme);
   background: var(--dialog-bg);
   border: var(--dialog-border);
   border-radius: var(--dialog-radius);
@@ -147,6 +179,9 @@
   border-bottom: var(--dialog-header-border);
   border-radius: var(--dialog-radius) var(--dialog-radius) 0 0;
   cursor: grab;
+  flex-shrink: 0;
+  /* Let movable.js receive touch drags instead of the browser panning. */
+  touch-action: none;
 }
 
 .dialog-header:active {
@@ -175,7 +210,7 @@
   border-radius: 4px;
   font-size: 1.25rem;
   line-height: 1;
-  color: #666666;
+  color: var(--dialog-close-color);
   cursor: pointer;
   flex-shrink: 0;
   padding: 0;
@@ -183,8 +218,8 @@
 }
 
 .dialog-close:hover {
-  background: rgba(0, 0, 0, 0.08);
-  color: #111111;
+  background: var(--dialog-close-hover-bg);
+  color: var(--dialog-close-hover-color);
 }
 
 .dialog-close:focus-visible {
@@ -198,7 +233,11 @@
 
 .dialog-body {
   padding: var(--dialog-padding);
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;              /* allow shrinking below content height so it can scroll */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -209,6 +248,9 @@
   font-size: var(--dialog-body-font-size);
   color: var(--dialog-body-color);
   line-height: var(--dialog-body-line-height);
+  /* Honor \n in messages (set via textContent, so this can't inject markup). */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 /* ---------------------------------------------------------------------------
@@ -224,7 +266,7 @@
   font-size: var(--dialog-input-font-size);
   font-family: inherit;
   color: var(--dialog-body-color);
-  background: #ffffff;
+  background: var(--dialog-input-bg);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   outline: none;
 }
@@ -246,6 +288,7 @@
   padding: 0.75rem var(--dialog-padding);
   border-top: var(--dialog-footer-border);
   border-radius: 0 0 var(--dialog-radius) var(--dialog-radius);
+  flex-shrink: 0;
 }
 
 /* ---------------------------------------------------------------------------
@@ -306,8 +349,8 @@
 @media (max-width: 540px) {
   .dialog-container {
     min-width: 0;
-    max-width: calc(100vw - 2rem);
-    margin: 1rem;
+    max-width: calc(100vw - 2 * var(--dialog-viewport-margin));
+    margin: var(--dialog-viewport-margin);
   }
 
   .dialog-footer {
@@ -320,10 +363,49 @@
 }
 
 /* ---------------------------------------------------------------------------
+   Touch (coarse pointers): bigger hit targets, no zoom-on-focus
+   --------------------------------------------------------------------------- */
+
+@media (pointer: coarse) {
+  .dialog-close {
+    width: var(--dialog-touch-target);
+    height: var(--dialog-touch-target);
+    /* Grow the hit area into the header padding instead of making the header taller. */
+    margin: -0.5rem -0.625rem -0.5rem 0;
+  }
+
+  .dialog-btn {
+    min-height: var(--dialog-touch-target);
+  }
+
+  .dialog-menu-item {
+    display: flex;
+    align-items: center;
+    min-height: var(--dialog-touch-target);
+    box-sizing: border-box;
+  }
+
+  .dialog-form-checkbox {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .dialog-form-label--inline {
+    min-height: var(--dialog-touch-target);
+  }
+
+  .dialog-toast-close {
+    width: var(--dialog-touch-target);
+    height: var(--dialog-touch-target);
+    margin: -0.75rem -0.875rem -0.75rem 0;
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Progress bar (presets/progress.js)
    --------------------------------------------------------------------------- */
 
-:root {
+:where(:root) {
   --dialog-progress-track-bg:    #e6e6e6;
   --dialog-progress-fill-bg:     #0066cc;
   --dialog-progress-height:      10px;
@@ -380,7 +462,7 @@
    Toast notification (presets/toast.js)
    --------------------------------------------------------------------------- */
 
-:root {
+:where(:root) {
   --dialog-toast-width:           320px;
   --dialog-toast-gap:             0.5rem;
   --dialog-toast-margin:          1rem;
@@ -389,6 +471,7 @@
   --dialog-toast-radius:          6px;
   --dialog-toast-shadow:          0 6px 20px rgba(0, 0, 0, 0.20), 0 2px 6px rgba(0, 0, 0, 0.12);
   --dialog-toast-padding:         0.75rem 0.875rem;
+  --dialog-toast-close-hover-bg:  rgba(255, 255, 255, 0.10);
 
   --dialog-toast-info-accent:     #3b82f6;
   --dialog-toast-success-accent:  #16a34a;
@@ -411,12 +494,19 @@
   pointer-events: none; /* container is transparent; toasts opt back in */
 }
 
-.dialog-toast-container--top-right    { top: var(--dialog-toast-margin); right: var(--dialog-toast-margin); }
-.dialog-toast-container--top-left     { top: var(--dialog-toast-margin); left:  var(--dialog-toast-margin); }
-.dialog-toast-container--bottom-right { bottom: var(--dialog-toast-margin); right: var(--dialog-toast-margin); }
-.dialog-toast-container--bottom-left  { bottom: var(--dialog-toast-margin); left:  var(--dialog-toast-margin); }
-.dialog-toast-container--top-center   { top: var(--dialog-toast-margin); left: 50%; transform: translateX(-50%); }
-.dialog-toast-container--bottom-center{ bottom: var(--dialog-toast-margin); left: 50%; transform: translateX(-50%); }
+.dialog-toast-container {
+  --_toast-top:    calc(var(--dialog-toast-margin) + env(safe-area-inset-top, 0px));
+  --_toast-bottom: calc(var(--dialog-toast-margin) + env(safe-area-inset-bottom, 0px));
+  --_toast-left:   calc(var(--dialog-toast-margin) + env(safe-area-inset-left, 0px));
+  --_toast-right:  calc(var(--dialog-toast-margin) + env(safe-area-inset-right, 0px));
+}
+
+.dialog-toast-container--top-right    { top: var(--_toast-top); right: var(--_toast-right); }
+.dialog-toast-container--top-left     { top: var(--_toast-top); left:  var(--_toast-left); }
+.dialog-toast-container--bottom-right { bottom: var(--_toast-bottom); right: var(--_toast-right); }
+.dialog-toast-container--bottom-left  { bottom: var(--_toast-bottom); left:  var(--_toast-left); }
+.dialog-toast-container--top-center   { top: var(--_toast-top); left: 50%; transform: translateX(-50%); }
+.dialog-toast-container--bottom-center{ bottom: var(--_toast-bottom); left: 50%; transform: translateX(-50%); }
 
 .dialog-toast {
   pointer-events: auto;
@@ -475,6 +565,7 @@
 .dialog-toast-message {
   word-wrap: break-word;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .dialog-toast-close {
@@ -493,7 +584,7 @@
   transition: opacity 0.12s ease, background 0.12s ease;
 }
 
-.dialog-toast-close:hover    { opacity: 1; background: rgba(255, 255, 255, 0.10); }
+.dialog-toast-close:hover    { opacity: 1; background: var(--dialog-toast-close-hover-bg); }
 .dialog-toast-close:focus-visible {
   outline: 2px solid var(--dialog-input-focus-border);
   outline-offset: 1px;
@@ -509,11 +600,12 @@
    Form fields (presets/form.js)
    --------------------------------------------------------------------------- */
 
-:root {
+:where(:root) {
   --dialog-form-gap:           0.75rem;
   --dialog-form-label-color:   #555;
   --dialog-form-label-size:    0.8125rem;
   --dialog-form-label-weight:  500;
+  --dialog-select-arrow-color: #666;
 }
 
 .dialog-form {
@@ -554,7 +646,7 @@
   font-size: var(--dialog-input-font-size);
   font-family: inherit;
   color: var(--dialog-body-color);
-  background: #ffffff;
+  background: var(--dialog-input-bg);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
   outline: none;
 }
@@ -572,8 +664,8 @@ textarea.dialog-form-control {
 
 select.dialog-form-control {
   appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, #666 50%),
-                    linear-gradient(135deg, #666 50%, transparent 50%);
+  background-image: linear-gradient(45deg, transparent 50%, var(--dialog-select-arrow-color) 50%),
+                    linear-gradient(135deg, var(--dialog-select-arrow-color) 50%, transparent 50%);
   background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
   background-size: 5px 5px;
   background-repeat: no-repeat;
@@ -587,23 +679,53 @@ select.dialog-form-control {
   cursor: pointer;
 }
 
+/* Validation (dialog/validation.js) */
+
+.dialog-form-error {
+  font-size: var(--dialog-error-font-size);
+  color: var(--dialog-error-color);
+  line-height: 1.4;
+}
+
+.dialog-form-error[hidden] {
+  display: none;
+}
+
+.dialog-form-control[aria-invalid="true"] {
+  border-color: var(--dialog-input-invalid-border);
+}
+
+.dialog-form-control[aria-invalid="true"]:focus {
+  box-shadow: var(--dialog-input-invalid-shadow);
+}
+
+.dialog-form-checkbox[aria-invalid="true"] {
+  outline: 2px solid var(--dialog-input-invalid-border);
+  outline-offset: 2px;
+}
+
+/* iOS Safari zooms the page when a focused input's font is under 16px.
+   Must come after the .dialog-input / .dialog-form-control base rules. */
+@media (max-width: 540px), (pointer: coarse) {
+  .dialog-input,
+  .dialog-form-control {
+    font-size: max(var(--dialog-input-min-font-size), var(--dialog-input-font-size));
+  }
+}
+
 /* ---------------------------------------------------------------------------
    Resizable (dialog/resizable.js)
    --------------------------------------------------------------------------- */
 
-:root {
+:where(:root) {
   --dialog-resize-handle-size:  14px;
   --dialog-resize-handle-color: rgba(0, 0, 0, 0.20);
 }
 
 .dialog-container--resizable {
-  /* When resizable is active the container may end up taller than its content;
-     this keeps the body scrollable inside the fixed-height container. */
+  /* Clip the body's scrolling content to the rounded, fixed-size container
+     (the body itself always scrolls — see .dialog-body). */
   overflow: hidden;
-}
-
-.dialog-container--resizable .dialog-body {
-  overflow: auto;
 }
 
 .dialog-resize-handle {
@@ -644,10 +766,11 @@ select.dialog-form-control {
    Busy mask (presets/busy.js)
    --------------------------------------------------------------------------- */
 
-:root {
+:where(:root) {
   --dialog-busy-bg:            rgba(255, 255, 255, 0.75);
   --dialog-busy-color:         #333;
   --dialog-busy-spinner-color: #0066cc;
+  --dialog-busy-spinner-track: rgba(0, 0, 0, 0.10);
   --dialog-busy-spinner-size:  28px;
   --dialog-busy-z-index:       50;
   --dialog-busy-duration:      180ms;
@@ -677,7 +800,7 @@ select.dialog-form-control {
 .dialog-busy-spinner {
   width:  var(--dialog-busy-spinner-size);
   height: var(--dialog-busy-spinner-size);
-  border: 3px solid rgba(0, 0, 0, 0.10);
+  border: 3px solid var(--dialog-busy-spinner-track);
   border-top-color: var(--dialog-busy-spinner-color);
   border-radius: 50%;
   animation: dialog-busy-spin 0.9s linear infinite;
@@ -696,7 +819,7 @@ select.dialog-form-control {
    Context menu (presets/contextMenu.js)
    --------------------------------------------------------------------------- */
 
-:root {
+:where(:root) {
   --dialog-menu-bg:          #ffffff;
   --dialog-menu-color:       #222;
   --dialog-menu-border:      1px solid rgba(0, 0, 0, 0.12);
@@ -707,6 +830,7 @@ select.dialog-form-control {
   --dialog-menu-item-padding:0.45rem 0.75rem;
   --dialog-menu-hover-bg:    rgba(0, 0, 0, 0.06);
   --dialog-menu-danger-color:#c62828;
+  --dialog-menu-separator-color: rgba(0, 0, 0, 0.08);
   --dialog-menu-z-index:     1500; /* above dialogs, below toasts */
   --dialog-menu-duration:    120ms;
 }
@@ -721,6 +845,12 @@ select.dialog-form-control {
   border: var(--dialog-menu-border);
   border-radius: var(--dialog-menu-radius);
   box-shadow: var(--dialog-menu-shadow);
+  max-height: calc(100vh - 8px);
+  max-height: calc(100dvh - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  color-scheme: var(--dialog-color-scheme);
   padding: 0.25rem 0;
   font-size: 0.875rem;
   opacity: 0;
@@ -732,6 +862,7 @@ select.dialog-form-control {
   outline: none;
 }
 
+.dialog-menu--above   { transform-origin: bottom left; }
 .dialog-menu--open    { opacity: 1; transform: scale(1); }
 .dialog-menu--closing { opacity: 0; transform: scale(0.97); }
 
@@ -763,5 +894,113 @@ select.dialog-form-control {
 .dialog-menu-separator {
   height: 1px;
   margin: 0.25rem 0;
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--dialog-menu-separator-color);
+}
+
+/* ---------------------------------------------------------------------------
+   Dark theme (optional, built in)
+
+   Only reassigns variables. Applies when the OS prefers dark, unless
+   <html data-dialog-theme="light"> opts out; <html data-dialog-theme="dark">
+   forces it regardless of the OS setting. Both selectors use :where() (zero
+   specificity), so any consumer `:root { --dialog-…: … }` override still wins.
+   To drop it entirely, delete this section.
+   --------------------------------------------------------------------------- */
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-dialog-theme="light"])) {
+    --dialog-color-scheme:         dark;
+    --dialog-overlay-bg:           rgba(0, 0, 0, 0.65);
+    --dialog-bg:                   #1e1f22;
+    --dialog-border:               1px solid rgba(255, 255, 255, 0.10);
+    --dialog-shadow:               0 8px 32px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+    --dialog-header-bg:            #26272b;
+    --dialog-header-border:        1px solid rgba(255, 255, 255, 0.08);
+    --dialog-title-color:          #f1f1f3;
+    --dialog-close-color:          #a1a1aa;
+    --dialog-close-hover-color:    #ffffff;
+    --dialog-close-hover-bg:       rgba(255, 255, 255, 0.10);
+    --dialog-body-color:           #d4d4d8;
+    --dialog-input-bg:             #141518;
+    --dialog-input-border:         1px solid #3f4046;
+    --dialog-input-focus-border:   #4c9aff;
+    --dialog-input-focus-shadow:   0 0 0 3px rgba(76, 154, 255, 0.28);
+    --dialog-error-color:          #f87171;
+    --dialog-input-invalid-border: #f87171;
+    --dialog-input-invalid-shadow: 0 0 0 3px rgba(248, 113, 113, 0.25);
+    --dialog-footer-border:        1px solid rgba(255, 255, 255, 0.08);
+    --dialog-btn-primary-bg:       #2f7de1;
+    --dialog-btn-primary-hover-bg: #4a90ea;
+    --dialog-btn-secondary-bg:     #34353a;
+    --dialog-btn-secondary-color:  #e4e4e7;
+    --dialog-btn-secondary-hover-bg: #414248;
+    --dialog-btn-danger-bg:        #dc2626;
+    --dialog-btn-danger-hover-bg:  #ef4444;
+    --dialog-progress-track-bg:    #34353a;
+    --dialog-progress-fill-bg:     #4c9aff;
+    --dialog-toast-bg:             #2b2d31;
+    --dialog-toast-color:          #f4f4f5;
+    --dialog-form-label-color:     #a1a1aa;
+    --dialog-select-arrow-color:   #a1a1aa;
+    --dialog-resize-handle-color:  rgba(255, 255, 255, 0.25);
+    --dialog-busy-bg:              rgba(20, 21, 24, 0.72);
+    --dialog-busy-color:           #e4e4e7;
+    --dialog-busy-spinner-color:   #4c9aff;
+    --dialog-busy-spinner-track:   rgba(255, 255, 255, 0.15);
+    --dialog-menu-bg:              #26272b;
+    --dialog-menu-color:           #e4e4e7;
+    --dialog-menu-border:          1px solid rgba(255, 255, 255, 0.10);
+    --dialog-menu-shadow:          0 4px 16px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.3);
+    --dialog-menu-hover-bg:        rgba(255, 255, 255, 0.08);
+    --dialog-menu-danger-color:    #f87171;
+    --dialog-menu-separator-color: rgba(255, 255, 255, 0.10);
+  }
+}
+
+:where(:root[data-dialog-theme="dark"]) {
+  --dialog-color-scheme:         dark;
+  --dialog-overlay-bg:           rgba(0, 0, 0, 0.65);
+  --dialog-bg:                   #1e1f22;
+  --dialog-border:               1px solid rgba(255, 255, 255, 0.10);
+  --dialog-shadow:               0 8px 32px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --dialog-header-bg:            #26272b;
+  --dialog-header-border:        1px solid rgba(255, 255, 255, 0.08);
+  --dialog-title-color:          #f1f1f3;
+  --dialog-close-color:          #a1a1aa;
+  --dialog-close-hover-color:    #ffffff;
+  --dialog-close-hover-bg:       rgba(255, 255, 255, 0.10);
+  --dialog-body-color:           #d4d4d8;
+  --dialog-input-bg:             #141518;
+  --dialog-input-border:         1px solid #3f4046;
+  --dialog-input-focus-border:   #4c9aff;
+  --dialog-input-focus-shadow:   0 0 0 3px rgba(76, 154, 255, 0.28);
+  --dialog-error-color:          #f87171;
+  --dialog-input-invalid-border: #f87171;
+  --dialog-input-invalid-shadow: 0 0 0 3px rgba(248, 113, 113, 0.25);
+  --dialog-footer-border:        1px solid rgba(255, 255, 255, 0.08);
+  --dialog-btn-primary-bg:       #2f7de1;
+  --dialog-btn-primary-hover-bg: #4a90ea;
+  --dialog-btn-secondary-bg:     #34353a;
+  --dialog-btn-secondary-color:  #e4e4e7;
+  --dialog-btn-secondary-hover-bg: #414248;
+  --dialog-btn-danger-bg:        #dc2626;
+  --dialog-btn-danger-hover-bg:  #ef4444;
+  --dialog-progress-track-bg:    #34353a;
+  --dialog-progress-fill-bg:     #4c9aff;
+  --dialog-toast-bg:             #2b2d31;
+  --dialog-toast-color:          #f4f4f5;
+  --dialog-form-label-color:     #a1a1aa;
+  --dialog-select-arrow-color:   #a1a1aa;
+  --dialog-resize-handle-color:  rgba(255, 255, 255, 0.25);
+  --dialog-busy-bg:              rgba(20, 21, 24, 0.72);
+  --dialog-busy-color:           #e4e4e7;
+  --dialog-busy-spinner-color:   #4c9aff;
+  --dialog-busy-spinner-track:   rgba(255, 255, 255, 0.15);
+  --dialog-menu-bg:              #26272b;
+  --dialog-menu-color:           #e4e4e7;
+  --dialog-menu-border:          1px solid rgba(255, 255, 255, 0.10);
+  --dialog-menu-shadow:          0 4px 16px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.3);
+  --dialog-menu-hover-bg:        rgba(255, 255, 255, 0.08);
+  --dialog-menu-danger-color:    #f87171;
+  --dialog-menu-separator-color: rgba(255, 255, 255, 0.10);
 }

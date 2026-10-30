@@ -11,6 +11,11 @@
  * and resizable changes `left/top/width/height`. The two never touch the same
  * property.
  *
+ * Once pinned, the stylesheet's max-width / max-height caps are lifted and
+ * the size is clamped to the visible viewport here instead, so the dialog
+ * can grow past its default max-width but never off-screen (the header
+ * and footer stay reachable on phones).
+ *
  * Procedural. No classes.
  */
 
@@ -22,6 +27,7 @@ import { createElement } from './dom.js';
 
 const DEFAULT_MIN_WIDTH  = 280;
 const DEFAULT_MIN_HEIGHT = 160;
+const VIEWPORT_MARGIN    = 8;   // px kept between the dialog and the viewport edge
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -69,12 +75,16 @@ function attachResizable(container, opts = {}) {
     container.style.width  = `${rect.width}px`;
     container.style.height = `${rect.height}px`;
     container.style.margin = '0';
+    container.style.maxWidth  = 'none';
+    container.style.maxHeight = 'none';
   }
 
   let startX  = 0;
   let startY  = 0;
   let startW  = 0;
   let startH  = 0;
+  let maxW    = 0;
+  let maxH    = 0;
 
   function onPointerDown(event) {
     if (event.button !== 0) return;
@@ -86,6 +96,9 @@ function attachResizable(container, opts = {}) {
     startY = event.clientY;
     startW = rect.width;
     startH = rect.height;
+    // rect includes any movable.js translate, so this is the true on-screen room.
+    maxW = window.innerWidth  - rect.left - VIEWPORT_MARGIN;
+    maxH = window.innerHeight - rect.top  - VIEWPORT_MARGIN;
 
     handle.setPointerCapture(event.pointerId);
     container.classList.add('dialog-container--resizing');
@@ -101,8 +114,8 @@ function attachResizable(container, opts = {}) {
     const dx = event.clientX - startX;
     const dy = event.clientY - startY;
 
-    container.style.width  = `${Math.max(minWidth,  startW + dx)}px`;
-    container.style.height = `${Math.max(minHeight, startH + dy)}px`;
+    container.style.width  = `${clamp(startW + dx, minWidth,  maxW)}px`;
+    container.style.height = `${clamp(startH + dy, minHeight, maxH)}px`;
   }
 
   function onPointerUp(event) {
@@ -128,6 +141,19 @@ function attachResizable(container, opts = {}) {
   }
 
   return { detach };
+}
+
+/**
+ * Clamps a size to [min, max]. When the viewport is smaller than the
+ * minimum, fitting on screen wins.
+ *
+ * @param {number} value
+ * @param {number} min
+ * @param {number} max
+ * @returns {number}
+ */
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), Math.max(max, 0));
 }
 
 export { attachResizable };
